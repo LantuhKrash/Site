@@ -1,0 +1,64 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Проверка адаптивности</title>
+<style>body{margin:0;background:#cfd6d6;font:15px Arial}button{font:inherit;padding:5px 10px}iframe{display:block;border:0;background:white;transform-origin:top left;margin:0}header{padding:6px;background:white;z-index:2}pre{white-space:pre-wrap;max-width:570px}#side{position:absolute;left:440px;top:50px;max-width:690px}table{border-collapse:collapse;font:13px Arial}td,th{border:1px solid #778;padding:5px}a{margin-left:10px}</style>
+<header><button onclick="run()">Запустить тесты</button><button onclick="screenSize(320,680)">320</button><button onclick="screenSize(390,844)">Телефон 390</button><button onclick="screenSize(768,1024)">Планшет 768</button><button onclick="screenSize(1024,800)">1024</button><button onclick="screenSize(1440,940)">ПК 1440</button><button onclick="screenSize(1920,1080)">1920</button><a href="dist/index.html">Вернуться на сайт</a></header>
+<iframe id="site" src="dist/index.html" width="390" height="844"></iframe>
+<div id="side"><strong>Проверка интерфейса</strong><pre id="result">Для проверки выберите ширину или запустите тесты.</pre></div>
+<script>
+const frame=document.getElementById('site'),side=document.getElementById('side'),out=document.getElementById('result');
+function screenSize(w,h){frame.width=w;frame.height=h;frame.style.transform='scale('+Math.min(1,innerWidth/w)+')';side.style.display=w>400?'none':'block';frame.contentWindow.scrollTo({top:0,behavior:'instant'})}
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function run(){
+out.textContent='';let total=0,errors=0;
+for(const [w,h] of [[320,680],[375,780],[390,844],[430,900],[600,900],[701,900],[768,1024],[820,1180],[980,800],[1024,768],[1280,800],[1440,900],[1920,1080]]){
+  screenSize(w,h); await wait(55);
+  const win=frame.contentWindow,d=frame.contentDocument,s=q=>d.querySelector(q),all=q=>[...d.querySelectorAll(q)];
+  d.documentElement.style.scrollBehavior='auto';
+  const stats=[],check=(x,l)=>{total++;if(!x){stats.push(l);errors++}},click=q=>s(q).click(),input=(q,v)=>{s(q).value=v;s(q).dispatchEvent(new win.Event('input',{bubbles:true}))};
+  const noOverflow=()=>d.documentElement.scrollWidth<=w;
+  try{
+    await d.fonts.ready;
+    check(noOverflow(),'горизонтальная прокрутка');
+    s('.skip').focus();check(s('.skip').clientWidth>=s('.skip').scrollWidth && s('.skip').getBoundingClientRect().top>=0,'ссылка для клавиатуры');s('.skip').blur();
+    check(s('.intro .btn').offsetTop===s('.intro .outline').offsetTop, 'кнопки в разных рядах');
+    check(s('.toolbar').offsetHeight<=55,'высота фильтров');
+    check(all('nav a').length===4,'число ссылок');
+    for(let i=0;i<4;i++){
+      if(w<=980){click('#menuToggle'); check(s('nav').offsetHeight>0,'открытие меню')}
+      const a=all('nav a')[i];a.click();await wait(15);
+      check(win.location.hash===a.hash,'переход '+a.hash);
+      if(w<=980)check(!s('nav').offsetHeight,'скрытие меню');
+    }
+    click('[data-filter=people]');click('#more');
+    check(all('.service').length===12 && noOverflow(),'частные услуги');
+    click('[data-filter=biz]');click('#more');
+    check(all('.service').length===10 && noOverflow(),'бизнес');
+    click('[data-filter=all]');click('#more');
+    check(all('.service').length===22 && noOverflow(),'весь каталог');
+    for(let b of all('.service')){
+      b.click();check(s('#serviceInfo').open&&s('#serviceName').innerText===b.querySelector('.service-name').innerText&&s('#serviceInfo').scrollWidth<=s('#serviceInfo').clientWidth+1,'карточка '+s('#serviceName').textContent);click('#serviceInfo .close');
+    }
+    click('#more');click('#searchToggle');input('#query','алименты');check(all('.service').length===1,'поиск');
+    input('#query','ничего_подходящего');check(!s('.empty').hidden,'нет совпадений');click('#resetFilter');
+    check(all('.service').length===6,'сброс');
+    click('#clear');click('.service');click('#choose');
+    check(s('#subject').value==='Семейное право'&&!s('#serviceInfo').open,'подстановка темы');
+    for(const el of all('summary')){el.click();check(el.parentNode.open && noOverflow(),'FAQ');el.click();check(!el.parentNode.open,'закрытие FAQ')}
+    click('form button');check(s('#personError').textContent && s('#phoneError').textContent && !s('#draft').open,'пустые поля');
+    input('#person','12');input('#phone','+7 (800) 123');click('form button');
+    check(s('#personError').textContent && s('#phoneError').textContent && !s('#draft').open,'неверные поля');
+    input('#person','Имя Тест');input('#phone','+7 (900) 000-00-01');input('#question','Проверка интерфейса');
+    click('form button');check(s('#draft').open && s('#draftText').textContent.includes('Проверка интерфейса') && s('#draftText').textContent.includes('Семейное право'),'черновик');
+    click('#edit');check(!s('#draft').open && s('#person').value==='Имя Тест','правка');
+    click('form button');click('#erase');click('#yesErase');check(!s('#draft').open&&!s('#person').value&&!s('#phone').value&&!s('#subject').value,'очистка');
+    click('[data-open]');check(s('#privacy').open,'данные');click('#privacy .close');
+    check(noOverflow(),'прокрутка после проверки');
+    const bad=all('button,a,h1,h2,h3,address,.service-name,.sample').filter(el=>el.clientWidth>1&&el.scrollWidth>el.clientWidth+3).map(el=>el.textContent.trim().slice(0,20));
+    check(!bad.length,'переполнение '+bad.join(', '));
+    click('.brand');await wait(12);
+  }catch(e){stats.push(e.message);errors++}
+  out.textContent+=w+'×'+h+' — '+(stats.join(' • ') || 'OK')+'\n';
+}
+out.textContent+='Всего '+total+', ошибок '+errors;
+screenSize(390,844);frame.contentDocument.documentElement.style.scrollBehavior='';
+}
+</script></html>
